@@ -1,367 +1,438 @@
-import React from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  View, 
-  TouchableOpacity, 
-  ScrollView, 
-  Platform,
+import React, { useRef, useState } from 'react';
+import {
   Image,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { StackActions } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-export default function HomeScreen({ navigation }: { navigation: any }) {
-  return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Верхний хедер с профилем */}
-      <View style={styles.topHeader}>
-        <View style={styles.userInfo}>
-          <Image 
-            source={require('../assets/шрек.png')} 
-            style={styles.avatarPlaceholder} 
+import AccountCardScreen, { BankCardFace } from './AccountCardScreen';
+import BeneficiaryScreen from './BeneficiaryScreen';
+import CreditCardScreen from './CreditCardScreen';
+import MobilePrepaidScreen from './MobilePrepaidScreen';
+import PayBillScreen from './PayBillScreen';
+import SaveOnlineScreen from './SaveOnlineScreen';
+import TransactionReportScreen from './TransactionReportScreen';
+import WithdrawScreen from './WithdrawScreen';
+import {
+  initialAccounts,
+  initialCards,
+  initialTransactions,
+  sourceList,
+} from './HomeBankingData';
+import type { Account, BankCard, Transaction } from './HomeBankingData';
+import { INK, MUTED, PURPLE, WHITE } from './HomeOperationUI';
+
+const avatar = require('../assets/шрек.png');
+
+const shortcuts = [
+  { id: 'accounts', label: 'Account and Card', icon: 'wallet-outline', tint: '#EEF0FF', color: PURPLE },
+  { id: 'transfer', label: 'Transfer', icon: 'swap-horizontal-outline', tint: '#FFEEF0', color: '#D83E58' },
+  { id: 'withdraw', label: 'Withdraw', icon: 'card-outline', tint: '#E8F5E9', color: '#00838F' },
+  { id: 'mobile', label: 'Mobile prepaid', icon: 'phone-portrait-outline', tint: '#FFF3E0', color: '#BD6600' },
+  { id: 'bills', label: 'Pay the bill', icon: 'receipt-outline', tint: '#E0F7FA', color: '#00818F' },
+  { id: 'savings', label: 'Save online', icon: 'trending-up-outline', tint: '#F3E5F5', color: '#5C6BC0' },
+  { id: 'credit', label: 'Credit card', icon: 'card-outline', tint: '#FFEBEE', color: '#D93365' },
+  { id: 'report', label: 'Transaction report', icon: 'document-text-outline', tint: '#E3F2FD', color: '#3F51B5' },
+  { id: 'beneficiaries', label: 'Beneficiary', icon: 'people-outline', tint: '#FFEBEE', color: '#D93365' },
+] as const;
+
+const navItems = [
+  { route: 'Search', icon: 'search-outline' },
+  { route: 'Message', icon: 'mail-outline' },
+  { route: 'Setting', icon: 'settings-outline' },
+] as const;
+
+const debitTitles = {
+  withdraw: 'Withdrawal',
+  mobile: 'Mobile prepaid',
+  savings: 'Save online',
+  bill: 'Bill payment',
+  credit: 'Credit card payment',
+};
+
+type Shortcut = (typeof shortcuts)[number]['id'];
+type Page = Exclude<Shortcut, 'transfer'>;
+type Route = (typeof navItems)[number]['route'];
+type DebitKind = keyof typeof debitTitles;
+
+type BankingState = {
+  accounts: Account[];
+  cards: BankCard[];
+  transactions: Transaction[];
+  savings: number;
+};
+
+export default function HomeScreen({
+  navigation,
+}: {
+  navigation: {
+    navigate: (route: Route) => void;
+    dispatch: (action: ReturnType<typeof StackActions.push>) => void;
+  };
+}) {
+  const [page, setPage] = useState<Page | null>(null);
+  const [openingCardId, setOpeningCardId] = useState<string | null>(null);
+  const nextId = useRef(1);
+
+  const [banking, setBanking] = useState<BankingState>({
+    accounts: initialAccounts,
+    cards: initialCards,
+    transactions: initialTransactions,
+    savings: 0,
+  });
+
+  const mainCard = banking.cards[0];
+  const sources = sourceList(banking.accounts, banking.cards);
+
+  function close() {
+    setPage(null);
+  }
+
+  function openAccounts(cardId: string | null = null) {
+    setOpeningCardId(cardId);
+    setPage('accounts');
+  }
+
+  function openShortcut(id: Shortcut) {
+    if (id === 'transfer') {
+      navigation.dispatch(StackActions.push('Transfer'));
+      return;
+    }
+
+    if (id === 'accounts') {
+      openAccounts();
+      return;
+    }
+
+    setPage(id);
+  }
+
+  function addCard() {
+    const number = nextId.current++;
+    const ending = String(8000 + number).slice(-4);
+
+    setBanking((current) => ({
+      ...current,
+      cards: [
+        ...current.cards,
+        { id: `card-${number}`, ending, brand: 'Mastercard', balance: 0 },
+      ],
+    }));
+  }
+
+  function removeCard(id: string) {
+    setBanking((current) => ({
+      ...current,
+      cards: current.cards.filter((card) => card.id !== id),
+    }));
+  }
+
+  function debit(kind: DebitKind, sourceId: string, amount: number) {
+    const id = `transaction-${nextId.current++}`;
+    const cents = Math.round(amount * 100);
+    if (!Number.isSafeInteger(cents) || cents <= 0) return;
+
+    setBanking((current) => {
+      const source = sourceList(current.accounts, current.cards)
+        .find((item) => item.id === sourceId);
+
+      if (!source) return current;
+
+      const remaining = Math.round(source.balance * 100) - cents;
+      if (remaining < 0) return current;
+
+      const transaction: Transaction = {
+        id,
+        title: debitTitles[kind],
+        date: 'Today',
+        amount: -cents / 100,
+        success: true,
+      };
+
+      return {
+        accounts: current.accounts.map((account) =>
+          account.id === sourceId
+            ? { ...account, balance: remaining / 100 }
+            : account,
+        ),
+        cards: current.cards.map((card) =>
+          card.id === sourceId
+            ? { ...card, balance: remaining / 100 }
+            : card,
+        ),
+        savings: kind === 'savings'
+          ? (Math.round(current.savings * 100) + cents) / 100
+          : current.savings,
+        transactions: [transaction, ...current.transactions],
+      };
+    });
+  }
+
+  function renderPage() {
+    switch (page) {
+      case 'accounts':
+        return (
+          <AccountCardScreen
+            accounts={banking.accounts}
+            cards={banking.cards}
+            initialTab={openingCardId ? 'Card' : 'Account'}
+            initialCardId={openingCardId}
+            onAddCard={addCard}
+            onDeleteCard={removeCard}
+            onClose={close}
           />
-          <View>
-            <Text style={styles.userName}>Hi, Push Puttichai</Text>
-          </View>
-        </View>
-        <TouchableOpacity style={styles.notificationBtn}>
-          <Ionicons name="notifications" size={26} color="#fff" />
-          <View style={styles.badge} />
-        </TouchableOpacity>
+        );
+
+      case 'withdraw':
+        return (
+          <WithdrawScreen
+            sources={sources}
+            onClose={close}
+            onComplete={(id, amount) => debit('withdraw', id, amount)}
+          />
+        );
+
+      case 'mobile':
+        return (
+          <MobilePrepaidScreen
+            sources={sources}
+            onClose={close}
+            onComplete={(id, amount) => debit('mobile', id, amount)}
+          />
+        );
+
+      case 'bills':
+        return (
+          <PayBillScreen
+            sources={sources}
+            onClose={close}
+            onPay={(id, amount) => debit('bill', id, amount)}
+          />
+        );
+
+      case 'savings':
+        return (
+          <SaveOnlineScreen
+            sources={sources}
+            cards={banking.cards}
+            balance={banking.savings}
+            onAddCard={addCard}
+            onClose={close}
+            onSave={(id, amount) => debit('savings', id, amount)}
+          />
+        );
+
+      case 'credit':
+        return (
+          <CreditCardScreen
+            card={mainCard}
+            sources={sources}
+            onClose={close}
+            onPay={(id, amount) => debit('credit', id, amount)}
+          />
+        );
+
+      case 'report':
+        return (
+          <TransactionReportScreen
+            card={mainCard}
+            transactions={banking.transactions}
+            onClose={close}
+          />
+        );
+
+      case 'beneficiaries':
+        return <BeneficiaryScreen onClose={close} />;
+
+      default:
+        return null;
+    }
+  }
+
+  return (
+    <SafeAreaView edges={['top']} style={styles.screen}>
+      <StatusBar barStyle="light-content" />
+
+      <View style={styles.header}>
+        <Image source={avatar} style={styles.avatar} />
+        <Text style={styles.greeting}>Hi, Push Puttichai</Text>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Notifications"
+          style={styles.iconButton}
+          onPress={() => navigation.navigate('Message')}
+        >
+          <Ionicons name="notifications" size={24} color={WHITE} />
+          <View pointerEvents="none" style={styles.badge} />
+        </Pressable>
       </View>
 
-      {/* Основной контент */}
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
-        bounces={false}
-        overScrollMode="never"
       >
-        {/* Карточка банка */}
-        <View style={styles.cardContainer}>
-          <View style={styles.purpleBackgroundCard} />
-          <View style={styles.bankCarddd} />
-
-          <View style={styles.card}>
-            <View style={styles.bigCircle} />
-            <View style={styles.smallCircle} />
-
-            <Text style={styles.cardholderName}>John Smith</Text>
-
-            <View>
-              <Text style={styles.cardType}>Amazon Platinium</Text>
-              <Text style={styles.cardNumber}>4756   ••••   ••••   9018</Text>
-            </View>
-
-            <View style={styles.cardBottom}>
-              <Text style={styles.cardBalance}>$3.469.52</Text>
-              <Text style={styles.visa}>VISA</Text>
-            </View>
-          </View>
-        </View>
-         
-        {/* Сетка функций */}
-        <View style={styles.gridContainer}>
-          <TouchableOpacity style={styles.gridItem}>
-            <View style={[styles.iconBox, { backgroundColor: '#EEF0FF' }]}>
-              <Ionicons name="wallet-outline" size={24} color="#3023AE" />
-            </View>
-            <Text style={styles.gridText}>Account and Card</Text>
-          </TouchableOpacity>
-
-          {/* Переход на экран Transfer */}
-          <TouchableOpacity 
-            style={styles.gridItem}
-            onPress={() => navigation.navigate('Transfer')}
-            activeOpacity={0.7}
+        {mainCard && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open card details"
+            style={styles.card}
+            onPress={() => openAccounts(mainCard.id)}
           >
-            <View style={[styles.iconBox, { backgroundColor: '#FFEEF0' }]}>
-              <MaterialCommunityIcons name="swap-horizontal" size={24} color="#FF5252" />
-            </View>
-            <Text style={styles.gridText}>Transfer</Text>
-          </TouchableOpacity>
+            <BankCardFace card={mainCard} stacked />
+          </Pressable>
+        )}
 
-          <TouchableOpacity style={styles.gridItem}>
-            <View style={[styles.iconBox, { backgroundColor: '#E8F5E9' }]}>
-              <Ionicons name="card-outline" size={24} color="#00838F" />
-            </View>
-            <Text style={styles.gridText}>Withdraw</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.gridItem}>
-            <View style={[styles.iconBox, { backgroundColor: '#FFF3E0' }]}>
-              <Ionicons name="phone-portrait-outline" size={24} color="#FF9800" />
-            </View>
-            <Text style={styles.gridText}>Mobile prepaid</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.gridItem}>
-            <View style={[styles.iconBox, { backgroundColor: '#E0F7FA' }]}>
-              <Ionicons name="receipt-outline" size={24} color="#00BCD4" />
-            </View>
-            <Text style={styles.gridText}>Pay the bill</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.gridItem}>
-            <View style={[styles.iconBox, { backgroundColor: '#F3E5F5' }]}>
-              <MaterialCommunityIcons name="piggy-bank-outline" size={24} color="#5C6BC0" />
-            </View>
-            <Text style={styles.gridText}>Save online</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.gridItem}>
-            <View style={[styles.iconBox, { backgroundColor: '#FFEBEE' }]}>
-              <Ionicons name="card-outline" size={24} color="#E91E63" />
-            </View>
-            <Text style={styles.gridText}>Credit card</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.gridItem}>
-            <View style={[styles.iconBox, { backgroundColor: '#E3F2FD' }]}>
-              <Ionicons name="document-text-outline" size={24} color="#3F51B5" />
-            </View>
-            <Text style={styles.gridText}>Transaction report</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity style={styles.gridItem}>
-            <View style={[styles.iconBox, { backgroundColor: '#FFEBEE' }]}>
-              <MaterialCommunityIcons name="card-account-details-outline" size={24} color="#E91E63" />
-            </View>
-            <Text style={styles.gridText}>Beneficiary</Text>
-          </TouchableOpacity>
+        <View style={styles.grid}>
+          {shortcuts.map(({ id, label, icon, color, tint }) => (
+            <Pressable
+              key={id}
+              accessibilityRole="button"
+              onPress={() => openShortcut(id)}
+              style={styles.shortcut}
+            >
+              <View style={[styles.shortcutIcon, { backgroundColor: tint }]}>
+                <Ionicons name={icon} color={color} size={24} />
+              </View>
+              <Text style={styles.shortcutText}>{label}</Text>
+            </Pressable>
+          ))}
         </View>
       </ScrollView>
- 
-      {/* Нижняя навигация */}
-      <View style={styles.bottomNav}>
-        <TouchableOpacity style={[styles.navItem, styles.activeNav]}>
-          <Ionicons name="home" size={18} color="#fff" />
-          <Text style={styles.activeNavText}>Home</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity 
-          style={styles.navItem} 
-          onPress={() => navigation.navigate('Search')}
-        >
-          <Ionicons name="search-outline" size={22} color="#888" />
-        </TouchableOpacity>
 
-        <TouchableOpacity style={styles.navItem}>
-          <Ionicons name="mail-outline" size={22} color="#888" />
-        </TouchableOpacity>
+      <SafeAreaView edges={['bottom']} style={styles.navArea}>
+        <View style={styles.nav}>
+          <View
+            accessible
+            accessibilityLabel="Home"
+            accessibilityState={{ selected: true }}
+            style={styles.activeNav}
+          >
+            <Ionicons name="home" size={19} color={WHITE} />
+            <Text style={styles.activeLabel}>Home</Text>
+          </View>
 
-        <TouchableOpacity 
-          style={styles.navItem} 
-          onPress={() => navigation.navigate('Setting')}
-        >
-          <Ionicons name="settings-outline" size={22} color="#888" />
-        </TouchableOpacity>
-      </View>
+          {navItems.map(({ route, icon }) => (
+            <Pressable
+              key={route}
+              accessibilityRole="button"
+              accessibilityLabel={route}
+              style={styles.iconButton}
+              onPress={() => navigation.navigate(route)}
+            >
+              <Ionicons name={icon} size={23} color={MUTED} />
+            </Pressable>
+          ))}
+        </View>
+      </SafeAreaView>
+
+      {renderPage()}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#3629B7',
-    paddingTop: Platform.OS === 'android' ? 25 : 0, 
-  },
-  topHeader: {
-    height: 53,
-    marginTop: 60,
+  screen: { flex: 1, backgroundColor: PURPLE },
+  header: {
+    minHeight: 102,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-start',
-    paddingHorizontal: 14,
+    paddingHorizontal: 22,
+    gap: 13,
   },
-  userInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  avatarPlaceholder: {
+  avatar: {
     width: 48,
     height: 48,
-    borderRadius: 25,
-    backgroundColor: '#fff',
-    marginRight: 15,
-    marginLeft: 15,
-    marginTop: -50,
+    borderRadius: 24,
+    borderWidth: 3,
+    borderColor: WHITE,
   },
-  userName: {
-    fontSize: 19,
-    fontWeight: '500',
-    color: '#fff',
-    marginTop: -40,
-    marginRight: 90,
-  },
-  notificationBtn: {
-    justifyContent: 'center',
+  greeting: { flex: 1, color: WHITE, fontSize: 19, fontWeight: '700' },
+  iconButton: {
+    width: 44,
+    height: 44,
     alignItems: 'center',
-    marginTop: -40,
-    marginLeft: 17,
+    justifyContent: 'center',
   },
   badge: {
     position: 'absolute',
-    top: -2,
-    right: 1,
-    width: 12,
-    height: 12,
-    borderRadius: 70.5,
+    top: 8,
+    right: 8,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
     backgroundColor: '#FF4267',
   },
   scroll: {
     flex: 1,
-    backgroundColor: '#fefefe',
+    backgroundColor: '#FEFEFE',
     borderTopLeftRadius: 30,
     borderTopRightRadius: 30,
   },
-  scrollContent: {
-    paddingTop: 20,
-    paddingBottom: 30,
-  },
-  cardContainer: {
-    marginHorizontal: 24,
-    marginBottom: 30,
-    height: 204,
-  },
-  card: {
-    flex: 1,
-    backgroundColor: '#1D1668',   
-    borderRadius: 16,
-    padding: 20,
-    justifyContent: 'space-between',
-    overflow: 'hidden',           
-  },
-  bigCircle: {                    
-    position: 'absolute',
-    left: '44%',
-    top: -125,
-    width: 370,
-    height: 370,
-    borderRadius: 185,
-    backgroundColor: '#1A7BFF',
-  },
-  smallCircle: {                
-    position: 'absolute',
-    right: -37,
-    top: -45,
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: '#3D9BFF',
-  },
-  cardholderName: {
-    color: '#fff',
-    fontSize: 28,
-    fontWeight: '300',
-  },
-  cardType: {
-    color: '#fff',
-    fontSize: 14,
-    marginBottom: 10,
-  },
-  cardNumber: {
-    color: '#fff',
-    fontSize: 16,
-    letterSpacing: 1,
-  },
-  cardBottom: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-end',
-  },
-  cardBalance: {
-    color: '#fff',
-    fontSize: 22,
-    fontWeight: '700',
-  },
-  visa: {
-    color: '#fff',
-    fontSize: 22,
-    fontWeight: '800',
-    fontStyle: 'italic',
-  },
-  bankCarddd: {                  
-    position: 'absolute',
-    bottom: -10,
-    left: 18,
-    right: 18,
-    height: 60,
-    borderRadius: 16,
-    backgroundColor: '#FF4267',
-  },
-  purpleBackgroundCard: {        
-    position: 'absolute',
-    bottom: -20,
-    left: 34,
-    right: 34,
-    height: 60,
-    borderRadius: 16,
-    backgroundColor: '#5A55CA',
-  },
-  gridContainer: {
+  content: { paddingTop: 20, paddingBottom: 14 },
+  card: { marginHorizontal: 24, marginBottom: 18 },
+  grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    paddingHorizontal: 15,
     justifyContent: 'space-between',
-    marginTop: 10,
+    paddingHorizontal: 14,
   },
-  gridItem: {
+  shortcut: {
     width: '31%',
-    backgroundColor: '#ffffff',
-    borderRadius: 18,
-    paddingVertical: 16,
+    minHeight: 101,
+    marginBottom: 13,
+    padding: 8,
     alignItems: 'center',
-    marginBottom: 15,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
+    justifyContent: 'center',
+    borderRadius: 18,
+    backgroundColor: WHITE,
+    shadowColor: '#242043',
+    shadowOpacity: 0.07,
+    shadowOffset: { width: 0, height: 3 },
+    shadowRadius: 8,
     elevation: 2,
   },
-  iconBox: {
-    width: 50,
-    height: 50,
-    borderRadius: 16,
-    justifyContent: 'center',
+  shortcutIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
     alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 8,
   },
-  gridText: {
+  shortcutText: {
+    color: INK,
     fontSize: 11,
-    color: '#444',
+    fontWeight: '600',
     textAlign: 'center',
-    fontWeight: '500',
   },
-  bottomNav: {
+  navArea: {
+    backgroundColor: WHITE,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#E9E8EF',
+  },
+  nav: {
+    minHeight: 56,
     flexDirection: 'row',
-    backgroundColor: '#fff',
-    height: 75,
     justifyContent: 'space-around',
     alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: '#F0F0F0',
-  },
-  navItem: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 10,
-    marginBottom: 15,
   },
   activeNav: {
     flexDirection: 'row',
-    backgroundColor: '#1b03eb',
+    alignItems: 'center',
+    gap: 7,
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
+    paddingVertical: 10,
+    backgroundColor: PURPLE,
+    borderRadius: 24,
   },
-  activeNavText: {
-    color: '#fff',
-    fontWeight: '600',
-    marginLeft: 6,
-    fontSize: 12,
-  },
+  activeLabel: { color: WHITE, fontSize: 14, fontWeight: '700' },
 });

@@ -50,7 +50,6 @@ export default function BranchSearchScreen({ navigation }: { navigation: any }) 
         ))}
       </MapView>
 
-      {/* Верхний хедер с кнопкой назад и заголовком */}
       <SafeAreaView style={styles.headerSafeArea} edges={['top']}>
         <View style={styles.header}>
           <TouchableOpacity 

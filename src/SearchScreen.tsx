@@ -40,10 +40,9 @@ export default function SearchScreen({ navigation }: { navigation: any }) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      {/* Хедер */}
       <View style={styles.header}>
-        <TouchableOpacity 
-          onPress={() => navigation.goBack()} 
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
           style={styles.backButton}
         >
           <Ionicons name="chevron-back" size={24} color="#1D1668" />
@@ -51,16 +50,15 @@ export default function SearchScreen({ navigation }: { navigation: any }) {
         <Text style={styles.headerTitle}>Search</Text>
       </View>
 
-      {/* Список карточек */}
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
         {searchItems.map((item) => (
-          <TouchableOpacity 
-            key={item.id} 
-            style={styles.card} 
+          <TouchableOpacity
+            key={item.id}
+            style={styles.card}
             activeOpacity={0.8}
             onPress={() => {
               if (item.title === 'Branch') {
@@ -87,10 +85,9 @@ export default function SearchScreen({ navigation }: { navigation: any }) {
         ))}
       </ScrollView>
 
-      {/* Нижняя навигационная панель */}
       <View style={styles.bottomNav}>
-        <TouchableOpacity 
-          style={styles.navItem} 
+        <TouchableOpacity
+          style={styles.navItem}
           onPress={() => navigation.navigate('Home')}
         >
           <Ionicons name="home-outline" size={24} color="#8C8C8C" />
@@ -101,12 +98,17 @@ export default function SearchScreen({ navigation }: { navigation: any }) {
           <Text style={styles.activeNavText}>Search</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.navItem}>
+        <TouchableOpacity
+          style={styles.navItem}
+          accessibilityRole="button"
+          accessibilityLabel="Message"
+          onPress={() => navigation.navigate('Message')}
+        >
           <Ionicons name="mail-outline" size={24} color="#8C8C8C" />
         </TouchableOpacity>
-        
-        <TouchableOpacity 
-          style={styles.navItem} 
+
+        <TouchableOpacity
+          style={styles.navItem}
           onPress={() => navigation.navigate('Setting')}
         >
           <Ionicons name="settings-outline" size={24} color="#8C8C8C" />
